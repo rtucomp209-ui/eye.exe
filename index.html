@@ -39,7 +39,7 @@ main{position:relative}
 #quit{background:#5a3633!important;color:var(--ink)!important}#over button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 @media(prefers-reduced-motion:reduce){#pops b{animation:none}}
 #fire:active{background:#ffb13b}#fire:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-@media(any-pointer:coarse){.flame #fire,.gun #fire,.c4 #fire,.laser #fire,.acid #fire{display:block}}
+@media(any-pointer:coarse){.flame #fire,.gun #fire,.c4 #fire,.laser #fire,.acid #fire,.knife #fire{display:block}}
 #ammo{display:none;position:absolute;right:18px;top:12px;font-weight:700;font-size:20px;letter-spacing:.06em;color:#ffcf4a;white-space:pre;pointer-events:none}
 .gun #ammo,.laser #ammo{display:block}
 #flash{position:absolute;inset:0;background:#fff6e2;opacity:0;pointer-events:none}
@@ -536,6 +536,8 @@ vec3 squish(vec3 p){ // ball coordinates in, world out; it always stands on the 
   return vec3(p.x*k,uSq.y*(1.+clamp(p.y/l,-1.,1.)),p.z*k);
 }
 vec3 squishN(vec3 n){float l=max(1.-.78*uSq.x,.05),y=n.y/l;if(abs(y)>=1.)return vec3(0.,sign(y),0.);return normalize(vec3(n.x,0.,n.z)*sqrt(max(1.-y*y,.0))/max(length(n.xz),.01)+vec3(0.,y*.7,0.));}
+uniform vec4 uPoke;                   // a point pressing into the skin: where, how deep (negative: pulled outwards)
+vec3 poked(vec3 p){if(uPoke.w==0.)return p;vec3 n=normalize(p-vec3(0.,1.,0.));float d=distance(n,uPoke.xyz);return p-uPoke.xyz*uPoke.w*exp(-d*d*24.);}
 vec3 lampDir(){return normalize(uRt*-.545+normalize(vec3(-uFw.x,0.,-uFw.z))*.354+vec3(0.,.8,0.));} // key light keeps to the viewer's left
 vec3 fireOn(vec3 p,vec3 n){vec3 d=uFireL.xyz-p;return vec3(1.,.46,.13)*uFireL.w*(.25+.75*max(dot(n,normalize(d)),0.))/(1.+.45*dot(d,d));}
 vec2 corner(){return vec2(gl_VertexID&1,gl_VertexID>>1)-.5;}
@@ -553,7 +555,8 @@ void ink(vec3 c,float jit){
 <!-- eyeball shell, its insides, sparks and smoke -->
 <script type="x-shader" id="shardVS">
 layout(location=0) in vec3 aN; layout(location=1) in vec4 aP; layout(location=2) in vec4 aR; layout(location=3) in vec4 aC;
-uniform vec2 uGaze, uSize; uniform vec4 uShock; uniform float uPupil, uLife, uChurn, uReveal, uBeam, uWhole, uAlight, uCutOn, uMelon, uSkin, uUnder, uAcid, uRad, uBomb, uHue; uniform vec4 uBoreA[6],uBoreB[6]; uniform int uBores; uniform vec4 uHole[24]; uniform int uHoles; // bullet holes: where, how wide
+uniform vec2 uGaze, uSize; uniform vec4 uShock; uniform float uPupil, uLife, uChurn, uReveal, uBeam, uWhole, uAlight, uCutOn, uMelon, uSkin, uUnder, uAcid, uRad, uBomb, uHue; uniform vec4 uBoreA[6],uBoreB[6]; uniform int uBores; uniform vec4 uGashA[36],uGashB[36],uGashD[36]; uniform int uGashes; // knife wounds: from, to (and half width), which way they bleed and how far
+uniform vec4 uHole[24]; uniform int uHoles; // bullet holes: where, how wide
 uniform vec3 uC; uniform vec4 uHalf; // uRad>0: one small body, moved as a whole
 uniform vec4 uCut; uniform vec3 uCutS; // uCut: the plane about to be cut
 const float IR=.54;
@@ -631,6 +634,16 @@ void main(){
     float ln=abs(fract(a+(ns(vec2(d*11.,floor(a)+float(i)*7.))-.5)*.8)-.5)*d/.955;
     crk=max(crk,smoothstep(.022,.012,ln)*smoothstep(w*5.+.1,w*3.,d)*step(w*1.9,d));
   }
+  float gCore=0.,gLip=0.,gRun=0.;
+  if(aC.a<.5)for(int i=0;i<uGashes;i++){
+    vec3 a=uGashA[i].xyz,ba=uGashB[i].xyz-a,m=normalize(a+ba*.5),q=N-m; if(dot(q,q)>1.5)continue;
+    float t=clamp(dot(N-a,ba)/max(dot(ba,ba),1e-5),0.,1.),w=mix(uGashA[i].w,uGashB[i].w,t),d=distance(N,normalize(a+ba*t))+(ns(N.xy*31.+N.z*23.)-.5)*.014,on=smoothstep(0.,.012,w);
+    gCore=max(gCore,smoothstep(w+.006,w-.008,d)*on); gLip=max(gLip,smoothstep(w+.062,w+.020,d)*on);
+    vec3 dn=uGashD[i].xyz,sd=normalize(cross(m,dn)); float y=dot(q,dn),x=dot(q,sd)+.016*sin(y*15.+float(i)*2.),ln=floor(x/.046+.5),rr=h2(vec2(ln+40.,float(i)*3.7+1.)),span=abs(dot(ba,sd))*.5+.012;
+    if(ln==0.)rr=max(rr,.8);
+    gRun=max(gRun,step(abs(ln*.046),span)*step(.30,rr)*step(-.03,y)*smoothstep(uGashD[i].w*(.2+.8*rr*rr),uGashD[i].w*(.2+.8*rr*rr)-.05,y)*step(.01,uGashD[i].w));
+  }
+  if(aC.a<.5&&uWhole>.5){P+=wn*(.030*gLip*(1.-gCore)-.012*gCore+.008*gRun);P=poked(P);}
   vec2 c=corner()*uSize*aP.w*(1.+flesh*.45)*(aC.a<.5?1.+.75*uSq.x:1.);
   if(aC.a>1.5){P+=uRt*c.x+uUp*c.y;}                      // sparks and smoke face the viewer
   else P+=qr(aR,E*c.x+U*c.y);
@@ -659,6 +672,13 @@ void main(){
     col=mix(col,(uMelon<.5?vec3(.95,.03,.09):uSkin<1.5?vec3(1.,.18,.20):uSkin<2.5?vec3(1.,.93,.66):vec3(1.,.90,.55))*(.65+.45*rnd),rim*.95);
     col=mix(col,vec3(.09,.06,.06)*(.5+rnd),sear*.9)+vec3(1.,.36,.06)*glowing*1.3;
     col=mix(col,uMelon<.5?vec3(.30,.0,.03):vec3(.10,.06,.03),crk*.92);
+    if(gLip+gRun+gCore>0.){
+      float df=max(dot(wn,lampDir()),0.),sh=pow(max(dot(wn,normalize(lampDir()+V)),0.),24.);
+      vec3 bl=uMelon<.5?vec3(.66,.0,.035):uSkin<1.5?vec3(.98,.14,.20):uSkin<2.5?vec3(.90,.80,.42):vec3(1.,.60,.10),meat=uMelon<.5?vec3(1.,.13,.17):uSkin<1.5?vec3(1.,.30,.30):uSkin<2.5?vec3(1.,.95,.72):vec3(1.,.82,.42);
+      col=mix(col,bl*(.42+.75*df)*(.8+.35*rnd)+vec3(1.,.85,.85)*sh*.75,gRun*.94);
+      col=mix(col,meat*(.45+.65*df)+vec3(1.)*sh*.6,gLip);
+      col=mix(col,(uMelon<.5?vec3(.24,.0,.02):uSkin<1.5?vec3(.42,.02,.04):uSkin<2.5?vec3(.40,.28,.12):vec3(.45,.17,.01))*(.35+.8*rnd),gCore);
+    }
     col+=fireOn(P,wn)*(.25+col)*(1.-ch*.7);
     if(ch>0.){
       vec3 plain=col;
@@ -741,7 +761,7 @@ void main(){
 <script type="x-shader" id="solidVS">
 layout(location=0) in vec3 aP; uniform float uIsCar, uShrink;
 flat out int vG; flat out vec3 vC; out vec2 vT;
-void main(){vG=0;vC=vec3(0);vT=vec2(0);gl_Position=proj(uIsCar>.5?place(dent(aP)):squish(aP*uShrink*girth(normalize(aP))));}
+void main(){vG=0;vC=vec3(0);vT=vec2(0);gl_Position=proj(uIsCar>.5?place(dent(aP)):poked(squish(aP*uShrink*girth(normalize(aP)))));}
 </script>
 <!-- solid stand-in for a cut piece: the ball, or one flat face, clipped by the piece's planes -->
 <script type="x-shader" id="pieceVS">
@@ -750,7 +770,7 @@ out vec3 vY;
 void main(){
   vec3 y=aP*uShrink*(uFlat>.5?1.:girth(normalize(aP+vec3(1e-6))));
   if(uFlat>.5){vec3 n=uFace.xyz,e=abs(n.y)>.99?vec3(1,0,0):normalize(cross(vec3(0,1,0),n)),u=cross(n,e);vec2 k=corner()*2.1;y=-n*(uFace.w-.022)+e*k.x+u*k.y;}
-  vY=y;gl_Position=proj(qr(uQ,y-uC)*uRad+uP);
+  vY=y;gl_Position=proj(poked(qr(uQ,y-uC)*uRad+uP));
 }
 </script>
 <script type="x-shader" id="pieceFS">#version 300 es
@@ -936,7 +956,7 @@ vec3 put(vec3 p){p.x+=uBow*sin(3.14159*clamp(p.y/6.2,0.,1.));return uO+uAx*p.x+u
 </script>
 <script type="x-shader" id="propVS">
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aE; layout(location=2) in vec3 aU; layout(location=3) in vec4 aC;
-uniform vec2 uSize; uniform float uHot;
+uniform vec2 uSize; uniform float uHot; uniform vec3 uBloody; uniform float uMelon,uSkin; // uBloody: how much, from where on the blade, blade length
 void main(){
   float id=float(gl_InstanceID); vec2 k=corner()*uSize;
   vec3 w=put(aP+aE*k.x+aU*k.y), e=normalize(aE), u=normalize(aU), l=cross(e,u), n=normalize(uAx*l.x+uAy*l.y+uAz*l.z);
@@ -946,6 +966,15 @@ void main(){
   float dif=max(dot(n,L),0.), sp=pow(max(dot(n,normalize(L+V)),0.),30.), rim=pow(1.-abs(dot(n,V)),3.);
   vec3 c=aC.rgb*(.14+1.05*dif)+vec3(1.,.95,.9)*sp*mix(.9,.25,uMatte);
   c+=mix(vec3(.9,.10,.35),vec3(.10,.50,.95),smoothstep(-.6,.6,dot(n,uRt)))*rim*mix(.35,.08,uMatte);   // the scene's own colours on the edge
+  if(aC.a>.2&&aC.a<.5){ // polished steel mirrors a dark room, a lamp and a red floor
+    vec3 R=reflect(-V,n); float st=pow(max(0.,1.-abs(dot(R,L)-.62)*4.5),2.)+pow(max(0.,1.-abs(dot(R,normalize(vec3(.7,.35,.5)))-.75)*6.),2.)*.7;
+    c=aC.rgb*(.20+.50*smoothstep(-.25,.85,R.y)+.28*dif)+vec3(1.,.99,.96)*(st*.65*aC.r*aC.r+sp*1.1*aC.r)+vec3(.42,.05,.14)*smoothstep(.05,-.8,R.y)*.55+vec3(.10,.30,.60)*rim*.5;
+  }
+  if(uBloody.x>0.&&aP.z>.02){ // blood: a smeared front, streaks towards the edge, beads
+    float s1=fbm(vec2(aP.y*13.,aP.z*6.)+vec2(aP.x*40.,3.)),s2=ns(vec2(aP.y*46.,aP.z*17.)+9.),b=smoothstep(uBloody.y-.10,uBloody.y+.10,aP.z+(s1-.5)*.9)*smoothstep(.43,.53,s1*.72+s2*.28+.13*uBloody.x+.10*smoothstep(-.02,-.09,aP.y));
+    vec3 bl=uMelon<.5?mix(vec3(.38,.0,.02),vec3(.82,.02,.06),s2):uSkin<1.5?vec3(.95,.16,.22):uSkin<2.5?vec3(.88,.80,.50):vec3(1.,.60,.12);
+    c=mix(c,bl*(.35+.85*dif)+vec3(1.,.8,.8)*(sp*.9+rim*.25),b*min(1.,uBloody.x*1.3));
+  }
   c=mix(c,vec3(.07,.05,.05)*(.5+dif),uChar);
   c+=fireOn(w,n)*(.35*(1.-uMatte)+aC.rgb)*(1.-.7*uChar);
   if(uAlarm>0.)c+=alarm(w)*(.15+aC.rgb)*.7;
@@ -1141,7 +1170,7 @@ function asText(){
 }
 
 /* ---------- DESTRUCTION: the 3D scene ---------- */
-const D={on:false,k:0,want:0,phase:'idle',T:0,ts:1,life:1,churn:0,shake:0,crack:0,heat:0,stain:0,pan:0,gaze:[0,0],hit:[0,0,1],car:null,crush:0,roll:0,skid:-99,G:null,back:false,ball:null,flame:null,tool:0,net:null,kind:'car',dir:[1,0,0],glow:0,blade:false,stroke:null,flash:null,press:null,pk:0,acid:null,ak:0,pool:0,laser:null,beam:null,bores:[],boreW:[],fatal:null,hat:null,hatGone:false,decor:[],holes:[],charges:[],pits:[],gun:null,c4:null,nuke:null,fuse:-1,cine:0,burstL:0,flinch:0,pieces:[],axis:[[1,0,0],[0,0,-1],[0,1,0]],trim:null,nin:null,after:0,scorch:0,boil:0};
+const D={on:false,k:0,want:0,phase:'idle',T:0,ts:1,life:1,churn:0,shake:0,crack:0,heat:0,stain:0,pan:0,gaze:[0,0],hit:[0,0,1],car:null,crush:0,roll:0,skid:-99,G:null,back:false,ball:null,flame:null,tool:0,net:null,kind:'car',dir:[1,0,0],glow:0,blade:false,stroke:null,flash:null,press:null,pk:0,acid:null,ak:0,pool:0,knife:null,cuts:[],laser:null,beam:null,bores:[],boreW:[],fatal:null,hat:null,hatGone:false,decor:[],holes:[],charges:[],pits:[],gun:null,c4:null,nuke:null,fuse:-1,cine:0,burstL:0,flinch:0,pieces:[],axis:[[1,0,0],[0,0,-1],[0,1,0]],trim:null,nin:null,after:0,scorch:0,boil:0};
 const rnd=(a=1,b=0)=>b+Math.random()*(a-b), mix=(a,b,t)=>a+(b-a)*t, clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
 const rot3=(q,i,x,y,z,o)=>{ // o = q rotates (x,y,z)
   const a=q[i],b=q[i+1],c=q[i+2],w=q[i+3], tx=b*z-c*y+w*x, ty=c*x-a*z+w*y, tz=a*y-b*x+w*z;
@@ -1652,7 +1681,7 @@ function fireball(p,k=1){
 }
 
 /* ---------- gun ---------- */
-const tooled=()=>D.flame||D.blade||D.gun||D.c4||D.laser||D.acid;
+const tooled=()=>D.flame||D.blade||D.gun||D.c4||D.laser||D.acid||D.knife;
 const underCursor=()=>{ // what the cursor points at: ball, road or thin air
   if(!aim||pad.typed)return {p:[0,1,0],on:'ball',d:V3.unit(V3.sub([0,1,0],cam.p)),t:V3.len(V3.sub([0,1,0],cam.p))-1};
   const d=rayAt(aim[0],aim[1]),b=D.phase==='idle'?hitBall(d):0,gr=d[1]<-.01?-(cam.p[1]-.01)/d[1]:0,t=b||(gr>0&&gr<16?gr:9);
@@ -1702,6 +1731,101 @@ function shoot(m,port){
 function wet(n,d,k,f){ // drops from a wound at n, thrown along d
   const g=D.G;for(let j=0,i=g.shell+(Math.random()*GOO|0);j<k;j++,i=g.shell+(i-g.shell+7)%GOO){if(g.st[i])continue;const s=rnd(f,.4),r=girthAt(...n);
     g.pos[i*4]=n[0]*r;g.pos[i*4+1]=Math.max(.05,1+n[1]*r);g.pos[i*4+2]=n[2]*r;g.pos[i*4+3]=rnd(1.1,.55);g.st[i]=2;g.life[i]=0;g.vel.set([d[0]*s+rnd(.9,-.9),d[1]*s+rnd(1.8),d[2]*s+rnd(.9,-.9)],i*3);g.ang.set([rnd(12,-12),rnd(12,-12),rnd(12,-12)],i*3)}
+}
+
+/* ---------- knife ---------- */
+const BLADE=1.08, HURT=3.0; // blade length; how much cut the eye can take, in radians
+function knifeModel(gw,gh){ // tip at +z, spine up (+y), edge down; numbers between .2 and .5 are polished steel
+  const m=model(),P=.35,brass=[.95,.70,.28],dark=[.17,.17,.20];
+  const spine=v=>v<.60?.088:.088-.118*Math.pow((v-.60)/.40,1.35)+.030*Math.sin((v-.60)/.40*3.1416),edge=v=>v<.66?-.088-.010*Math.sin(v/.66*3.1416):-.088+.060*Math.pow((v-.66)/.34,2.1),thick=v=>.0235*(1-.55*v*v);
+  const ring=(u,v)=>{ // spine, flat, ground bevel, edge, and back up the other side
+    const a=spine(v),b=Math.min(edge(v),a-.002),h=a-b,t=thick(v),c=[[t*.9,a],[t,a-h*.10],[t*.92,a-h*.60],[.0012,b],[-t*.92,a-h*.60],[-t,a-h*.10],[-t*.9,a]],l=[0,.04,.27,.48,.69,.92,.96,1];
+    if(u>=.96)return [mix(-t*.9,t*.9,(u-.96)/.04),a];let k=0;while(u>=l[k+1])k++;const f=(u-l[k])/(l[k+1]-l[k]);return [mix(c[k][0],c[k+1][0],f),mix(c[k][1],c[k+1][1],f)]};
+  m.surf((u,v)=>{const q=ring(((u%1)+1)%1,v);return [q[0],q[1],v*BLADE]},(u,v)=>[0,(spine(v)+edge(v))/2,v*BLADE],(u,v,p)=>{
+    const h=(p[1]-edge(v))/Math.max(.004,spine(v)-edge(v)),side=Math.abs(p[0])>.004;
+    if(h<.09)return [1,1,1,P];                                                                       // the edge itself
+    if(h<.40)return [.95,.98,1,P];                                                                 // ground bevel, brighter than the flat
+    if(side&&v>.06&&v<.62&&h>.62&&h<.84)return [.17,.18,.22,P];                                       // fuller
+    if(v>.07&&v<.30&&h>.93)return Math.sin(p[2]*150)>0?[.20,.21,.24,P]:[.80,.84,.90,P];                // filework on the spine
+    const b=.36+.09*Math.sin(p[1]*420+Math.sin(p[2]*9)*2);return [b,b*1.03,b*1.10,P]},gw,gh,14,16,.004);
+  m.surf((u,v)=>{const a=u*6.28319;return [Math.cos(a)*.052*(1-.25*Math.abs(Math.sin(a))),Math.sin(a)*.155,mix(-.045,.012,v)]},(u,v)=>[0,0,-.016],()=>brass,gw,gh,16,2,.006); // guard
+  for(const z of [-.045,.012])m.surf((u,v)=>{const a=u*6.28319,r=1-v;return [Math.cos(a)*.052*(1-.25*Math.abs(Math.sin(a)))*r,Math.sin(a)*.155*r,z]},()=>[0,0,-.016],()=>brass,gw,gh,16,2,.004);
+  const hz=v=>mix(-.045,-.62,v),grip=v=>.066+.012*Math.sin(v*3.1416*2.1+.5)+.010*v*v;                                                  // palm swell
+  m.surf((u,v)=>{const a=u*6.28319;return [Math.cos(a)*grip(v)*.62,Math.sin(a)*grip(v)-.018*Math.sin(v*3.1),hz(v)]},(u,v)=>[0,-.018*Math.sin(v*3.1),hz(v)],(u,v,p)=>{
+    const y=p[1]+.018*Math.sin(v*3.1);if(Math.abs(p[0])<.0085)return [.55,.57,.62];                                                   // the tang between the scales
+    for(const c of [.17,.50,.83])if(Math.hypot(y,p[2]-hz(c))<.017)return brass;
+    const g=.5+.5*Math.sin(y*150+Math.sin(p[2]*15+(p[0]>0?0:2))*3.2+Math.sin(p[2]*41)*.7);return [mix(.21,.56,g),mix(.085,.27,g),mix(.04,.12,g)]},gw,gh,14,12,.008);   // walnut
+  m.surf((u,v)=>{const a=u*6.28319,r=v<.35?1:Math.sqrt(Math.max(0,1-((v-.35)/.65)**2));return [Math.cos(a)*.054*r,Math.sin(a)*.088*r-.002,-.62-.075*v]},()=>[0,0,-.64],()=>brass,gw,gh,14,5,.006);        // pommel
+  return m;
+}
+const JUICE=()=>S.ripe?PART[S.ripe].juice:[[.72,.01,.05],[.95,.05,.10],[.42,0,.03]];
+const downAt=n=>{const d=[n[0]*n[1],n[1]*n[1]-1,n[2]*n[1]];return V3.len(d)>.08?V3.unit(d):V3.unit([-cam.f[0],0,-cam.f[2]])}; // which way blood runs from here
+const skinAt=n=>girthAt(...n)-depAt(...n);
+const onEye=n=>{const r=skinAt(n);return [n[0]*r,1+n[1]*r,n[2]*r]};
+const lean=(n,v)=>V3.unit(V3.add(v,n,-V3.dot(v,n)));                       // v, laid flat against the surface at n
+function knifeTick(dt,now){
+  const K=D.knife,R=K.rest;grip(R,dt,now,1,[.47,-.30,2.0]);
+  const held=(pad.btn&2)||pad.touch||now<pad.auto;if(!held)K.lock=false;K.t+=dt;
+  const FAR=1.75,idle={sc:.95,o:V3.add(R.o,R.z,.05*Math.sin(now/900)*(calm.matches?0:1)),z:V3.unit(V3.add(R.z,cam.u,.42)),y:V3.unit(V3.add(cam.u,cam.r,.95))};
+  if(K.s==='idle'&&held&&!K.lock&&D.k>.9&&(D.phase==='idle'||D.phase==='wreck')){
+    K.lock=true;K.s='wind';K.t=0;K.pop=false;K.cut=null;const h=underCursor(),q=decorAt(cam.p,h.d,h.t),near=t=>V3.len(V3.sub(t,R.o))<4.6;
+    if(q)K.hit={on:'decor',q:q.q,p:V3.add(cam.p,h.d,q.t),d:h.d};
+    else if(h.on==='ball'){const n=V3.unit(V3.sub(h.p,[0,1,0]));K.hit={on:'ball',e:toEye(n)};K.up=idle.y}
+    else if(h.on==='road'&&near(h.p))K.hit={on:'road',p:h.p,d:V3.unit([h.d[0],h.d[1]-.35,h.d[2]])};
+    else K.hit={on:'air',p:V3.add(R.o,h.d,BLADE+.75),d:h.d};
+  }
+  // where the blade sits when its point is this deep in what it hit
+  const H=K.hit,seat=deep=>{let p,d;if(H.on==='ball'){const n=toWorld(H.e);p=onEye(n);d=V3.unit([0,1,2].map(i=>-n[i]*.42-cam.r[i]*.86+cam.u[i]*.46+cam.f[i]*.16));const g=V3.dot(d,n);if(g>-.40)d=V3.unit(V3.add(d,n,-.40-g))}else{p=H.p;d=H.d}
+    const y=H.on==='ball'?K.up:idle.y;const sc=H.on==='ball'?FAR:mix(.95,FAR,clamp(V3.len(V3.sub(p,cam.p))/6.5));return {sc,o:V3.add(p,d,deep-BLADE*sc),z:d,y}};
+  const blend=(a,b,e)=>({sc:mix(a.sc,b.sc,e),o:[0,1,2].map(i=>mix(a.o[i],b.o[i],e)),z:V3.unit([0,1,2].map(i=>mix(a.z[i],b.z[i],e))),y:V3.unit([0,1,2].map(i=>mix(a.y[i],b.y[i],e)))});
+  let pose=idle;K.dent=0;const FULL=H?.on==='ball'?.95:.03;
+  if(K.s==='wind'){const e=ease(K.t/.13);pose=blend(idle,seat(0),.10*e);pose.o=V3.add(pose.o,pose.z,-.34*e);K.from=pose;if(K.t>.13){K.s='thrust';K.t=0}}
+  else if(K.s==='thrust'){
+    const q=K.t/.17;if(q<.5)pose=blend(K.from,seat(0),(q*2)**2);
+    else{ // the skin gives way a moment after it is touched
+      const e=clamp((q-.5)*2);K.dent=H.on==='ball'?.15*Math.sin(Math.min(1,e*1.5)*3.1416*.62):0;pose=seat(e<.4?-.02:FULL*(e-.4)/.6);if(e>.35&&!K.pop){K.pop=true;stab(K,pose)}}
+    if(q>=1){K.s='in';K.t=0;K.deep=FULL}
+  }else if(K.s==='in'){
+    if(H.on==='ball'){K.dent=.045;if(D.phase==='idle')carveOn(K,dt);K.deep+=((K.drag>0?.62:FULL)-K.deep)*(1-Math.exp(-dt*9))}
+    pose=seat(K.deep);if(!calm.matches&&H.on==='ball')pose.o=V3.add(pose.o,pose.y,.004*Math.sin(now/21));
+    if(!(held&&H.on==='ball')&&K.t>.13||D.phase!=='idle'&&H.on==='ball'){K.s='out';K.t=0;K.from=pose;K.dent=0;if(K.cut)pull(K,pose)}
+  }else if(K.s==='out'){const q=K.t/.30;K.dent=H.on==='ball'&&q<.35?-.07*Math.sin(q/.35*3.1416):0;const back={...K.from,o:V3.add(K.from.o,K.from.z,-1.15)};pose=q<.4?blend(K.from,back,ease(q/.4)):blend(back,idle,ease((q-.4)/.6));if(q>=1){K.s='idle';K.hit=null}}
+  // never quite rigid in the hand
+  const z=pose.z,x=V3.unit(V3.cross(pose.y,z)),y=V3.cross(z,x);{const k=pose.sc;Object.assign(K,{o:pose.o,x:x.map(v=>v*k),y:y.map(v=>v*k),z:z.map(v=>v*k)})}
+  if(K.blood>0){K.blood=Math.max(.35,K.blood-dt*.05);K.drip=(K.drip||0)+dt*(K.s==='idle'?5*(K.blood-.3):0);while(K.drip>1){K.drip--;const t=V3.add(V3.add(K.o,K.z,BLADE*rnd(1,.75)),K.y,-.05);spark(t[0],t[1],t[2],0,-.1,0,JUICE()[0],rnd(1.1,.7),4,.8)}}
+}
+function stab(K,p){ // the moment it breaks the skin
+  const H=K.hit;
+  if(H.on==='decor'){poke(H.q,H.d,1);D.shake=Math.max(D.shake,.15);return}
+  if(H.on==='road'){D.shake=Math.max(D.shake,.22);for(let i=0;i<34;i++){const a=rnd(6.283),f=rnd(4,.6);spark(H.p[0],.04,H.p[2],Math.cos(a)*f,rnd(4,.8),Math.sin(a)*f,i%3?[1,rnd(.9,.55),.2]:[1,1,.9],rnd(.55,.15),4,.8)}blast(H.p,.7,4);return}
+  if(H.on!=='ball')return;
+  const n=toWorld(H.e),ax=lean(n,p.y),end=s=>toEye(V3.unit(V3.add(n,ax,s*.135)));
+  D.cuts.push(K.cut={p:[end(1),H.e,end(-1)],w:[0,.046,0],dn:toEye(downAt(n)),run:0,max:rnd(.80,.45),len:.28,bleed:0,at:H.e});K.drag=0;K.blood=1;
+  D.flinch=performance.now();D.shake=Math.max(D.shake,.42);if(waves.click)ripple(0,0,n);wet(n,n,14,2.6);gush(n,34,3.4);
+}
+function carveOn(K,dt){ // held in and pulled along, the edge leads and the wound opens behind it
+  const h=underCursor();if(h.on!=='ball'||!K.cut)return;const n=toWorld(K.hit.e),m=V3.unit(V3.sub(h.p,[0,1,0])),far=Math.acos(clamp(V3.dot(n,m),-1,1));
+  if(far<.045){K.moved=0;return}
+  const go=lean(n,V3.sub(m,n)),s=Math.min(far-.02,dt*1.25*Math.min(1,far*4)),w=V3.unit(V3.add(n,go,s)),C=K.cut;
+  K.up=V3.unit(V3.add(K.up,V3.sub(go.map(v=>-v),K.up),1-Math.exp(-dt*11)));K.hit.e=toEye(w);C.len+=s;K.drag+=s;D.shake=Math.max(D.shake,.10);
+  const e=k=>toEye(V3.unit(V3.add(w,go,k)));
+  if(K.drag>.03){if(!K.opened||K.opened!==C){K.opened=C;C.p=[e(-.13),C.at,e(.05)];C.w=[0,.050,0]}
+    const P=C.p,l=P[P.length-2],d=toEye(w);if(Math.hypot(d[0]-l[0],d[1]-l[1],d[2]-l[2])>.15){P.splice(P.length-1,0,d);C.w.splice(C.w.length-1,0,rnd(.058,.044))}P[P.length-1]=e(.05)}
+  K.ooze=(K.ooze||0)+s*46;while(K.ooze>1){K.ooze--;gush(w,2,1.6);if(Math.random()<.25)wet(w,w,1,1.7)}
+}
+function pull(K,p){ // and out again
+  const C=K.cut,n=toWorld(K.hit.e);C.bleed=1.5;C.at=K.hit.e;D.flinch=performance.now();D.shake=Math.max(D.shake,.22);wet(n,V3.unit(V3.add(n,p.z,-.6)),12,3.4);gush(n,46,4.2);
+  if(D.phase==='idle'&&D.cuts.reduce((s,c)=>s+c.len,0)>=HURT){const z=p.z,f=Math.hypot(z[0],z[2])||1;smash({kind:'knife',c:n,d:[z[0]/f,0,z[2]/f],v:4.2,burst:1.6});say('Nothing holds it together any more. Type RESTORE.','d')}
+}
+function gush(n,k,f){const c=JUICE(),p=onEye(n);for(let i=0;i<k;i++){const s=rnd(f,.3);spark(p[0]+rnd(.04,-.04),p[1]+rnd(.04,-.04),p[2]+rnd(.04,-.04),n[0]*s+rnd(.7,-.7),n[1]*s+rnd(1.5,-.1),n[2]*s+rnd(.7,-.7),c[i%3],rnd(.95,.35),4,1.05)}}
+function bleedTick(dt,now){ // every wound pulses for a while and keeps running down the skin
+  for(const c of D.cuts){c.run+=(c.max-c.run)*(1-Math.exp(-dt*.75));if(c.bleed<=0)continue;c.bleed-=dt;const b=Math.pow(Math.max(0,Math.sin(now/95)),3)*c.bleed;c.due=(c.due||0)+dt*b*150;while(c.due>1){c.due--;const n=toWorld(c.at);gush(n,1,1.2+2.6*b);if(Math.random()<.10)wet(n,n,1,1+2*b)}}
+}
+const GASH=36;
+function gashUniforms(u){
+  if(u('uGashes')===null)return;const E=eyeAxes(),A=[],B=[],C=[];
+  for(const c of D.cuts){const dn=toWorld(c.dn,E);for(let i=1;i<c.p.length;i++){A.push(...toWorld(c.p[i-1],E),c.w[i-1]);B.push(...toWorld(c.p[i],E),c.w[i]);C.push(...dn,c.run*(c.p.length>3&&i%2?.55:1))}}
+  const n=Math.min(GASH,A.length/4);gl.uniform1i(u('uGashes'),n);if(n){gl.uniform4fv(u('uGashA[0]'),A.slice(-GASH*4));gl.uniform4fv(u('uGashB[0]'),B.slice(-GASH*4));gl.uniform4fv(u('uGashD[0]'),C.slice(-GASH*4))}
 }
 
 /* ---------- laser ---------- */
@@ -1968,7 +2092,7 @@ function knock(p,o,v,vo,r){ // the swinging ball shoves whatever is in its way
 const FIRE=3400, NB=420;
 const orb={az:.6,el:.24,taz:.6,tel:.24}, pad={btn:0,drag:false,x:0,y:0,touch:false,auto:0,typed:false};
 function arm(on){
-  if(D.gun)D.mag=D.gun.n;D.gun=D.c4=D.laser=D.acid=null;if(D.nuke?.stage==='button')D.nuke=null;stage.classList.remove('gun','c4','laser','acid');ammo();
+  if(D.gun)D.mag=D.gun.n;D.gun=D.c4=D.laser=D.acid=D.knife=null;if(D.nuke?.stage==='button')D.nuke=null;stage.classList.remove('gun','c4','laser','acid','knife');ammo();
   D.blade=false;D.stroke=null;stage.classList.remove('blade');
   D.flame=on?(D.flame||{dir:null,hot:0,due:0,pilot:0}):null;pad.btn=0;pad.touch=false;pad.auto=0;pad.drag=false;
   if(on){orb.taz=orb.az=.6;orb.tel=orb.el=.30}
@@ -1993,7 +2117,7 @@ function kindle(){ // the ball's surface as a net of points that heat up, burn a
       g.rag[i]=.16*Math.sin(x*11+z*7)*Math.sin(y*13-x*5)+rnd(.10,-.10)}}
   turnNet();
 }
-const burnt=()=>D.holes.length>0||D.bores.length>0||!!D.net&&(D.net.mean<.995||D.net.alight>.01||eaten()>.002);
+const burnt=()=>D.holes.length>0||D.cuts.length>0||D.bores.length>0||!!D.net&&(D.net.mean<.995||D.net.alight>.01||eaten()>.002);
 function puff(x,y,z,vx,vy,vz,life,kind){
   const g=D.G,i=g.n0+(g.fi=(g.fi+1)%FIRE);
   g.pos[i*4]=x;g.pos[i*4+1]=y;g.pos[i*4+2]=z;g.pos[i*4+3]=.01;g.vel[i*3]=vx;g.vel[i*3+1]=vy;g.vel[i*3+2]=vz;g.life[i]=g.late[i]=life;g.st[i]=kind;g.col[i*4+3]=2;
@@ -2199,6 +2323,7 @@ function build3D(){
   const prop=m=>({n:m.inst.length/13,t:m.tri.length/3,v:vao([[new Float32Array(m.inst),[[0,3],[1,3],[2,3],[3,4]],1]]),s:vao([[new Float32Array(m.tri),[[0,3]],0]])});
   g.mount=prop;g.deco={};g.hat=prop(hatModel(g.w*1.02,g.h*1.02));g.trim={2:prop(leafModel(2,g.w,g.h)),3:prop(leafModel(3,g.w,g.h))};
   g.press={base:prop(pressModel('base',g.w*1.25,g.h*1.25)),frame:prop(pressModel('frame',g.w*1.25,g.h*1.25)),plate:prop(pressModel('plate',g.w*1.25,g.h*1.25))};g.flask=prop(flaskModel(g.w*.70,g.h*.70));
+  g.knife=prop(knifeModel(g.w*.36,g.h*.36));
   g.laser=prop(laserModel(g.w*.44,g.h*.44));
   g.pist={slide:prop(pistolModel('slide',g.w*.42,g.h*.42)),frame:prop(pistolModel('frame',g.w*.42,g.h*.42)),mag:prop(pistolModel('mag',g.w*.42,g.h*.42))};
   g.c4=prop(c4Model(g.w*.62,g.h*.62));g.remote=prop(remoteModel(g.w*.42,g.h*.42));g.dome=prop(buttonModel('dome',g.w*.55,g.h*.55));g.base=prop(buttonModel('base',g.w*.55,g.h*.55));g.fat=prop(fatManModel(g.w*1.5,g.h*1.5));
@@ -2224,7 +2349,7 @@ function whole(){ // every symbol in its place
   D.phase='idle';D.car=null;D.crush=D.crack=D.heat=D.stain=0;D.skid=-99;D.life=1;D.ts=1;D.chunks=[];g.dirty=true;
   D.pieces=[];D.stroke=null;g.cn=0;D.trim=null;
   D.hat=null;D.hatGone=false;for(const q of D.decor)if(q.wait>0||q.grow<1)q.wait=.4;
-  D.holes=[];D.bores=[];D.boreW=[];D.beam=D.fatal=null;D.pool=0;D.press=null;D.charges=[];D.pits=[];D.fuse=-1;D.burstL=0;if(D.nuke&&D.nuke.stage!=='button'){D.nuke=null;calmDown()}
+  D.holes=[];D.cuts=[];D.bores=[];D.boreW=[];D.beam=D.fatal=null;D.pool=0;D.press=null;D.charges=[];D.pits=[];D.fuse=-1;D.burstL=0;if(D.nuke&&D.nuke.stage!=='button'){D.nuke=null;calmDown()}
   D.trimGone=false;g.dep.fill(0);
   D.ball=null;D.net=null;D.after=D.scorch=D.boil=0;g.life.fill(0);
 }
@@ -2392,7 +2517,7 @@ function rebuild(){
   D.hat=null;D.hatGone=false;for(const q of D.decor)if(q.wait>9)q.wait=2.4;
   D.ball=null;D.after=0;D.pieces=[];D.stroke=null;
   if(!D.boil)D.boil=D.net&&D.net.mean<.55?1:0;
-  D.from={acid:acid_,pool:D.pool,crack:D.crack,stain:D.stain,life:D.life,scorch:D.scorch,char:D.net?1-D.net.mean:0,hat:D.hat?{p:[...D.hat.p],q:[...D.hat.q],c:[...D.hat.c],axes:D.hat.axes}:null,bores:D.bores.map(b=>({...b})),holes:D.holes.map(h=>[...h]),pits:D.pits.map(h=>[...h]),trim:D.trim?{p:[...D.trim.p],q:[...D.trim.q],c:[...D.trim.c]}:null};D.net=null;D.trim=null;D.trimGone=false;D.G.dep.fill(0);
+  D.from={acid:acid_,pool:D.pool,crack:D.crack,stain:D.stain,life:D.life,scorch:D.scorch,char:D.net?1-D.net.mean:0,hat:D.hat?{p:[...D.hat.p],q:[...D.hat.q],c:[...D.hat.c],axes:D.hat.axes}:null,cuts:D.cuts.map(c=>({...c})),bores:D.bores.map(b=>({...b})),holes:D.holes.map(h=>[...h]),pits:D.pits.map(h=>[...h]),trim:D.trim?{p:[...D.trim.p],q:[...D.trim.q],c:[...D.trim.c]}:null};D.net=null;D.trim=null;D.trimGone=false;D.G.dep.fill(0);
 }
 function building(){
   const g=D.G,T=D.T;
@@ -2411,7 +2536,7 @@ function building(){
     else{const hot=u<=0?0:u<1?e*.75:Math.max(0,.75-(T-g.late[i]-1.15)*2.4);g.col[b]=hot*.35;g.col[b+1]=hot*.8;g.col[b+2]=hot;if(g.col[b+3]>0)g.col[b+3]=Math.min(g.col[b+3],.45*(1-e))}
   }
   for(let i=g.cap0;i<g.cap0+g.cn;i++)g.pos[i*4+3]=1.13*(1-clamp(T/.7));
-  const q=clamp(T/BUILD);D.pool=D.from.pool*(1-clamp(q*1.5));D.bores=D.from.bores.map(b=>({...b,r:b.r*(1-clamp(T/2.6)),heat:0})).filter(b=>b.r>.01);turnBores();D.holes=D.from.holes.map(h=>[h[0],h[1],h[2],h[3]*(1-clamp(T/2.4))]).filter(h=>h[3]>.004);D.pits=D.from.pits.map(h=>[h[0],h[1],h[2]*(1-clamp(q*1.4)),0]);D.crack=D.from.crack*(1-clamp(q*1.5));D.stain=D.from.stain*(1-clamp(q*1.4));D.scorch=D.from.scorch*(1-clamp(q*1.3));D.life=mix(D.from.life,1,q);
+  const q=clamp(T/BUILD);D.pool=D.from.pool*(1-clamp(q*1.5));D.bores=D.from.bores.map(b=>({...b,r:b.r*(1-clamp(T/2.6)),heat:0})).filter(b=>b.r>.01);turnBores();D.cuts=T<2.4?D.from.cuts.map(c=>({...c,w:c.w.map(v=>v*(1-T/2.4)),run:c.run*(1-clamp(T/1.3)),max:0,bleed:0})):[];D.holes=D.from.holes.map(h=>[h[0],h[1],h[2],h[3]*(1-clamp(T/2.4))]).filter(h=>h[3]>.004);D.pits=D.from.pits.map(h=>[h[0],h[1],h[2]*(1-clamp(q*1.4)),0]);D.crack=D.from.crack*(1-clamp(q*1.5));D.stain=D.from.stain*(1-clamp(q*1.4));D.scorch=D.from.scorch*(1-clamp(q*1.3));D.life=mix(D.from.life,1,q);
   g.dirty=true;
   if(T>=BUILD){whole();ripple(0,0);if(D.back)D.want=0;D.back=false}
 }
@@ -2722,7 +2847,7 @@ function sceneTick(dt,now){
   D.k=clamp(D.k+(calm.matches?9:dt/1.7)*(D.want?1:-1));
   if(!D.want&&D.k<=0&&D.phase==='idle'){D.on=false;arm(false);label();return}
   D.tool=clamp(D.tool+(calm.matches?9:dt/.9)*(tooled()&&D.want?1:-1));
-  nukeTick(dt,now);if(D.gun)gunTick(dt,now);if(D.phase==='idle')turnBores();if(D.laser)laserTick(dt,now);pressTick(dt,now);D.ak+=((D.acid?1:0)-D.ak)*(1-Math.exp(-dt*5));if(D.acid)acidTick(dt,now);beamTick(dt);if(D.c4||D.fuse>=0)c4Tick(dt,now);
+  nukeTick(dt,now);if(D.gun)gunTick(dt,now);if(D.knife)knifeTick(dt,now);if(D.phase==='idle'&&D.cuts.length)bleedTick(dt,now);if(D.phase==='idle')turnBores();if(D.laser)laserTick(dt,now);pressTick(dt,now);D.ak+=((D.acid?1:0)-D.ak)*(1-Math.exp(-dt*5));if(D.acid)acidTick(dt,now);beamTick(dt);if(D.c4||D.fuse>=0)c4Tick(dt,now);
   decorTick(dt);
   for(const q of D.pits)q[3]*=Math.exp(-dt*.35);
   {const e=1-Math.exp(-dt*12);orb.az+=(orb.taz-orb.az)*e;orb.el+=(orb.tel-orb.el)*e}
@@ -2748,9 +2873,9 @@ function sceneTick(dt,now){
     else if(D.phase==='wreck'&&D.kind==='slice'){D.life=Math.max(.75,D.life-h*.05);if(!D.boil)D.stain=Math.max(D.stain,clamp((D.T-.4)/4)*.42)}
     else if(D.phase==='wreck'&&D.kind==='nuke'){D.life=.4;D.scorch=Math.max(D.scorch,Math.min(7.5,D.T*9));D.crack=Math.min(5.5,D.T*14);D.heat=Math.exp(-D.T*.35)}
     else if(D.phase==='wreck'){
-      const car=D.kind==='car';D.crush=car?Math.min(1,D.T/.05):0;D.crack=D.kind==='gun'||D.kind==='laser'?0:Math.min(car?3.6:2.2,D.T*22);D.heat=Math.exp(-Math.max(0,D.T-.2)*.9);D.stain=D.boil?0:clamp((D.T-.35)/1.6);D.life=Math.max(.35,1-D.T*.22);D.skid=car?5:-99;
+      const car=D.kind==='car';D.crush=car?Math.min(1,D.T/.05):0;D.crack=D.kind==='gun'||D.kind==='laser'||D.kind==='knife'?0:Math.min(car?3.6:2.2,D.T*22);D.heat=Math.exp(-Math.max(0,D.T-.2)*.9);D.stain=D.boil?0:clamp((D.T-.35)/1.6);D.life=Math.max(.35,1-D.T*.22);D.skid=car?5:-99;
     }
-    const busy=D.flame||D.net||D.after>0||D.gun||D.c4||D.nuke||D.fuse>=0||D.holes.length>0||D.bores.length>0||D.laser||D.beam||D.acid||D.press||D.pool>0||D.burstL>0;
+    const busy=D.flame||D.net||D.after>0||D.gun||D.c4||D.nuke||D.fuse>=0||D.holes.length>0||D.cuts.length>0||D.knife||D.bores.length>0||D.laser||D.beam||D.acid||D.press||D.pool>0||D.burstL>0;
     if(D.phase==='idle'&&D.flame&&!D.net&&D.flame.on)kindle();
     if(D.phase==='wreck')smoulder(h);
     if(D.phase==='idle'&&D.net)burning(h,now/1000);
@@ -2773,7 +2898,7 @@ function use3D(p,set,t,fade,c){ // camera and scene settings every 3D shader sha
     gl.uniform1i(u('uSym'),0);gl.uniform1i(u('uRamp'),1);
     gl.uniform4f(u('uCar'),c?c.x:99,c?c.y:0,c?c.yaw:0,c?c.nose:0);gl.uniform1f(u('uCrush'),D.crush);gl.uniform1f(u('uRoll'),D.roll);
     gl.uniform4f(u('uFireL'),...(D.lamp||[0,1.6,0]),D.glow||0);gl.uniform1f(u('uAdd'),0);gl.uniform1f(u('uAlight'),D.net||D.after>0||D.phase==='wreck'&&D.kind==='nuke'?clamp(!D.net?.25+D.after+(D.kind==='nuke'?.45:0):D.phase==='idle'?D.net.alight*3+(1-D.net.mean)*.6:.35+D.after):0);dress(u);const sq=D.phase==='press'?squash_():[0,1];gl.uniform2f(u('uSq'),sq[0],sq[1]);gl.uniform1f(u('uForm'),1);gl.uniform1f(u('uAcid'),D.nin?0:acidShare());gl.uniform1f(u('uFar'),1e4);gl.uniform1f(u('uCarZ'),c?.z||0);gl.uniform1f(u('uMake'),c?.make??1);gl.uniform1f(u('uGhost'),0);gl.uniform1f(u('uAlarm'),D.nuke&&(D.nuke.stage==='count'||D.nuke.stage==='fall')?1:0);
-  boreUniforms(u);dentUniforms(u);const nh=Math.min(24,D.holes.length);gl.uniform1i(u('uHoles'),nh);if(nh){const E=eyeAxes();gl.uniform4fv(u('uHole[0]'),new Float32Array(D.holes.slice(-24).flatMap(h=>[...toWorld(h,E),h[3]])))}
+  boreUniforms(u);dentUniforms(u);gashUniforms(u);gl.uniform3f(u('uBloody'),0,0,1);const pk=!D.nin&&D.phase==='idle'&&D.knife?.dent&&D.knife.hit?.on==='ball'?D.knife:null;gl.uniform4f(u('uPoke'),...(pk?toWorld(pk.hit.e):[0,1,0]),pk?pk.dent:0);const nh=Math.min(24,D.holes.length);gl.uniform1i(u('uHoles'),nh);if(nh){const E=eyeAxes();gl.uniform4fv(u('uHole[0]'),new Float32Array(D.holes.slice(-24).flatMap(h=>[...toWorld(h,E),h[3]])))}
   gl.uniform4f(u('uAxis'),...D.axis[2],S.grow[0]);set(u);
 }
 function draw3D(now){
@@ -2813,6 +2938,7 @@ function draw3D(now){
     if(drop>-5)props.push([g.pist.mag,flat(a([0,drop,drop*.28]),P.x,P.y,P.z),1,0]);
   }
   const Q=D.acid;if(Q&&Q.o)props.push([g.flask,set(flat(Q.o,...[Q.x,Q.y,Q.z].map(v=>v.map(q=>q*1.3))),mt(.2)),1,0]);
+  const Kn=D.knife;if(Kn&&Kn.o)props.push([g.knife,set(flat(Kn.o,Kn.x,Kn.y,Kn.z),mt(.25),u=>gl.uniform3f(u('uBloody'),Kn.blood,.42,1)),1,0]);
   const Z=D.laser;if(Z&&Z.o)props.push([g.laser,set(flat(Z.o,Z.x,Z.y,Z.z),mt(.3)),1,Z.hot]);
   const C=D.c4;if(C&&C.o)props.push([g.remote,flat(C.o,C.x,C.y,C.z),1,C.press>.3?6:1.2]);
   for(const c of D.charges)props.push([g.c4,set(flat(c.p,c.x,c.y,c.z),mt(.8)),1,D.fuse>=0||now%700<140?5:0]);
@@ -2934,11 +3060,12 @@ function frame(now){
   if(D.on&&now-D.flinch<450&&!still){tx+=.18*Math.sin(now/19);ty+=.12*Math.sin(now/15)}
   if(dread){tx=D.phase==='car'?-.98:.95;ty=D.phase==='car'?-.10:.30}                                 // it sees the car coming
   if(D.on&&D.net&&D.net.alight>.02&&!still){tx+=.16*Math.sin(now/31);ty+=.10*Math.sin(now/23)}   // it burns, it twitches
+  if(D.on&&D.knife&&(D.knife.s==='in'||D.knife.s==='thrust')&&D.knife.hit?.on==='ball'){tx=S.x+(still?0:.03*Math.sin(now/23));ty=S.y+(still?0:.02*Math.sin(now/17));jx=jy=0}   // pinned by the blade, it can only tremble
   if(broken||dead){tx=S.x;ty=S.y;jx=jy=0}
   S.x+=(tx+(still?0:jx)-S.x)*q;S.y+=(ty+(still?0:jy)-S.y)*q;
   // pupil widens as the cursor comes close
   const want=.33+.15*Math.exp(-near*near*2.2)+(now<wide?.2:0)+(still?0:.012*Math.sin(now/900)+.008*Math.sin(now/370))+(ball&&!still?.05*Math.pow(.5+.5*Math.sin(now/1000*4.2),6):0);
-  if(!broken&&!dead)S.pupil+=((dread||D.on&&D.press?.stage==='crush'||D.on&&(D.nuke?.stage==='count'||D.nuke?.stage==='fall')?.62:want)-S.pupil)*(1-Math.exp(-dt*3.5));
+  if(!broken&&!dead)S.pupil+=((dread||D.on&&D.press?.stage==='crush'||D.on&&D.knife&&D.knife.s!=='idle'||D.on&&(D.nuke?.stage==='count'||D.nuke?.stage==='fall')?.62:want)-S.pupil)*(1-Math.exp(-dt*3.5));
   // lids
   S.reveal=still?1:Math.min(1,age/1.5);
   let open=still?1:ease((age-1.0)/1.1);
@@ -2977,7 +3104,7 @@ function shut(){Sfx.hush();D.press=null;D.pk=0;S.on=D.on=false;D.nuke=null;D.cin
 const say=(s,cls)=>{const d=document.createElement('div');if(cls)d.className=cls;d.textContent=s;log.append(d);while(log.children.length>200)log.firstChild.remove();return d};
 const needs=fn=>()=>S.on&&!leaving?fn():say('Nothing is awake. Type EYE first.');
 const NOROAD='There is no road here. Type DESTRUCTION first.';
-const UNDER=['car','ball','flame','slice','gun','laser','bomb','nuke','acid','fire','watermelon','apple','orange','blink','destruction'];
+const UNDER=['car','ball','flame','slice','gun','knife','stab','laser','bomb','nuke','acid','fire','watermelon','apple','orange','blink','destruction'];
 const ready=()=>{ // may something hit the eye now?
   const no=!D.on||!D.want?NOROAD:D.phase==='press'?'It is under the press. Type CRUSH, or PRESS to pack it away.':D.phase==='car'||D.phase==='swing'?'It is already coming.':D.phase==='build'?'Let it finish building first.':D.phase!=='idle'?'It is already in pieces. Type RESTORE.':'';
   if(no)say(no);return !no};
@@ -2987,7 +3114,7 @@ const holdable=(bye,held)=>{ // may this be taken in hand now? asking for what y
   if(held){if(D.gun)D.mag=D.gun.n;arm(false);say(bye,'d');return false}
   if(D.phase==='car'||D.phase==='swing'||D.nuke&&D.nuke.stage!=='button'){say('Not now. Something is about to hit it.');return false}
   return true};
-const ALIAS={'hydraulic press':'press',hydraulicpress:'press',hydraulic:'press',hp:'press','laser gun':'laser',beam:'laser',xmas:'christmas','merry christmas':'christmas',racing:'race',drive:'race',mute:'sound',pistol:'gun',c4:'bomb',boom:'detonate',nuclear:'nuke','fat man':'nuke',fatman:'nuke',wreck:'ball',wb:'ball','wrecking ball':'ball',wreckingball:'ball',wrecking:'ball',flamethrower:'flame','flame thrower':'flame',ft:'flame',cut:'slice',melon:'watermelon','water melon':'watermelon','fruit ninja':'ninja',fruitninja:'ninja',fn:'ninja'};
+const ALIAS={blade:'knife',dagger:'knife','hydraulic press':'press',hydraulicpress:'press',hydraulic:'press',hp:'press','laser gun':'laser',beam:'laser',xmas:'christmas','merry christmas':'christmas',racing:'race',drive:'race',mute:'sound',pistol:'gun',c4:'bomb',boom:'detonate',nuclear:'nuke','fat man':'nuke',fatman:'nuke',wreck:'ball',wb:'ball','wrecking ball':'ball',wreckingball:'ball',wrecking:'ball',flamethrower:'flame','flame thrower':'flame',ft:'flame',cut:'slice',melon:'watermelon','water melon':'watermelon','fruit ninja':'ninja',fruitninja:'ninja',fn:'ninja'};
 function game(which,how){
   if(S.mode!=='new'||next)return say(`${which==='race'?'RACE':'FRUIT NINJA'} only works with the new eye. Type NEW first.`);
   if(D.nin){if(D.nin.stage!=='play')return;const same=D.nin.game===which;if(same&&!D.nin.over)return say('You are already playing.');D.nin.game=which;stage.classList.remove('race');play();return say(same?'Again!':how,'d')}
@@ -3030,7 +3157,7 @@ const C={
     try{if(!D.G)build3D()}catch(e){console.error(e);D.G=null;return say('This graphics chip could not open the 3D scene.')}
     if(!D.on){decorate();D.tool=0;D.glow=0;D.dir=[1,0,0];D.k=0;D.pan=0;D.shake=0;whole();aimCamera(0);D.gaze=[S.x,S.y]}
     D.on=true;D.want=1;D.back=false;label();Sfx.load();
-    say('CAR, WRECKING BALL, FLAMETHROWER, SLICE, GUN, LASER, ACID, PRESS, BOMB or NUKE? BACK leaves.','d')}),
+    say('CAR, WRECKING BALL, FLAMETHROWER, SLICE, KNIFE, GUN, LASER, ACID, PRESS, BOMB or NUKE? BACK leaves.','d')}),
   back:needs(()=>{
     if(D.nin){leaveNinja();return say('Back to the front.','d')}
     if(!D.on||!D.want||D.back)return say(D.on?'Already on the way back.':'You are already at the front view.');
@@ -3062,6 +3189,12 @@ const C={
     const n=D.mag??MAG,fresh=D.tool<.01;arm(false);if(fresh){orb.az=orb.taz=.6;orb.el=orb.tel=.30}
     D.gun={n,kick:0,back:n?0:1,wait:.3,load:0,dir:null};stage.classList.add('gun');$('fire').textContent='Fire';ammo();
     say(thumb()?'Drag to walk round the eye, press the button to fire. Type RELOAD when it clicks.':'Hold LEFT and drag to walk round the eye. RIGHT fires at the cursor. Type RELOAD when it clicks.','d')}),
+  knife:needs(()=>{
+    if(!holdable('Knife put away.',D.knife))return;
+    const fresh=D.tool<.01;arm(false);if(fresh){orb.az=orb.taz=.6;orb.el=orb.tel=.30}
+    D.knife={s:'idle',t:0,lock:true,blood:0,dent:0,rest:{dir:null},hit:null,cut:null,drag:0};stage.classList.add('knife');$('fire').textContent='Stab';
+    say(thumb()?'Drag to aim and walk round the eye, press the button to stab.':'Click RIGHT to stab at the cursor. Keep it held and drag to cut. Drag LEFT to walk round.','d')}),
+  stab:needs(()=>{if(!D.on||!D.knife)return say('You are not holding a knife. Type KNIFE.');pad.auto=performance.now()+450}),
   laser:needs(()=>{
     if(!holdable('Laser powered down.',D.laser))return;
     const fresh=D.tool<.01;arm(false);if(fresh){orb.az=orb.taz=.6;orb.el=orb.tel=.30}
@@ -3099,6 +3232,7 @@ const C={
   sound(){sound=!sound;try{localStorage.setItem('eye-sound',sound?'on':'off')}catch{}sound?D.on&&Sfx.load():Sfx.hush();say(`Sound ${sound?'on':'off'}.`,'d')},
   fire:needs(()=>{
     if(D.on&&D.acid){pad.auto=performance.now()+2500;return}
+    if(D.on&&D.knife){pad.auto=performance.now()+450;return}
     if(D.on&&D.laser){pad.auto=performance.now()+1300;return}
     if(D.on&&(D.gun||D.c4)){if(D.c4)return detonate();pad.auto=performance.now()+400;return}
     if(!D.on||!D.flame)return say('Type FLAMETHROWER first.');
@@ -3120,7 +3254,7 @@ const C={
     try{await navigator.clipboard.writeText(t);say(`Copied ${cols}×${rows} symbols. Paste them in a monospace font.`,'d')}
     catch{say('The browser blocked the clipboard. Click the page once and try again.')}}),
   clear(){if(S.on){next=null;if(!leaving)leaving=performance.now()}else log.replaceChildren()},
-  help(){say(S.on?(D.nin?'ninja  race  back  eye  watermelon  apple  orange  clear':D.on?'car  wreck  flame  slice  gun  reload  laser  acid  press  bomb  nuke  restore  back  sound  clear':'new  old  blink  scare  waves  click  random  watermelon  apple  orange  fruit ninja  race  destruction  christmas  classic  copy  clear'):
+  help(){say(S.on?(D.nin?'ninja  race  back  eye  watermelon  apple  orange  clear':D.on?'car  wreck  flame  slice  knife  gun  reload  laser  acid  press  bomb  nuke  restore  back  sound  clear':'new  old  blink  scare  waves  click  random  watermelon  apple  orange  fruit ninja  race  destruction  christmas  classic  copy  clear'):
 `eye     wake the eye
 new     the new eye: a bare eyeball
 old     the old eye: lids and lashes
@@ -3141,6 +3275,7 @@ flame   (there) take out the flamethrower
 fire    (there) a three-second burst
 slice   (there) cut it up by dragging across it
 gun     (there) shoot it; RELOAD when empty
+knife   (there) stab it, hold and drag to cut
 laser   (there) charge it, let go, bore a hole
 acid    (there) pour it on and let it eat
 press   (there) a hydraulic press; CRUSH starts it
